@@ -48,7 +48,16 @@ gh repo create ilms-iot-lab-management --private --source . --push
 1. Login https://console.neon.tech → **Create project** (mis. `ilms`, region Singapore/Jakarta bila ada).
 2. Dari dashboard, salin **connection string**. Untuk Render (selalu aktif) gunakan koneksi langsung, bukan pooler:
    `postgresql://USER:PASSWORD@ep-xxx.region.neon.tech/ilms?sslmode=require`
-3. Terapkan schema + seed **dari komputer lokal** (paling mudah, satu kali):
+3. Terapkan schema + seed. **Tanpa lokal / tanpa PC menyala:**
+
+   - GitHub → repo → **Settings → Secrets and variables → Actions → New repository secret**
+   - Nama: `DATABASE_URL`
+   - Value: connection string Neon dari langkah 2
+   - **Actions → DB Init → Run workflow** (centang `run_seed`)
+
+Workflow `.github/workflows/db-init.yml` menjalankan `prisma db push` + seed di GitHub Actions. Seed idempotent (upsert): role, akun demo (`admin`, `mahasiswa1`, `user`), 9 kategori, 72 komponen, 1 device ESP32, data peminjaman contoh.
+
+Alternatif lokal (opsional):
 
 ```bash
 # PowerShell, ganti nilainya dengan connection string Neon
@@ -57,8 +66,6 @@ cd backend
 npx prisma db push
 npm run prisma:seed
 ```
-
-`seed` bersifat idempotent (upsert): role, akun demo (`admin`, `mahasiswa1`, `user`), 9 kategori, 72 komponen, 1 device ESP32, data peminjaman contoh.
 
 > **Penting:** proyek ini memakai `prisma db push` dan **tidak memiliki folder `prisma/migrations`**.
 > Jangan menjalankan `prisma migrate deploy` — perintah itu tidak akan melakukan apa-apa.

@@ -1,0 +1,39 @@
+name: DB Init
+
+# Inisialisasi schema + seed database cloud (Neon) TANPA lokal.
+# Jalankan manual sekali (atau ulang bila aman; seed bersifat idempotent/upsert).
+#
+# Siapkan repo secret: DATABASE_URL
+#   contoh: postgresql://USER:PASSWORD@ep-xxx.region.neon.tech/ilms?sslmode=require
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_seed:
+        description: 'Jalankan prisma seed (aman diulang: upsert)'
+        required: true
+        default: true
+        type: boolean
+
+jobs:
+  init:
+    name: Prisma db push + seed
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --include=dev
+      - run: npx prisma generate
+      - run: npx prisma db push --skip-generate
+      - name: Seed data
+        if: ${{ inputs.run_seed }}
+        run: npm run prisma:seed

@@ -1,4 +1,4 @@
-============================================================
+﻿============================================================
  06 - DEPLOYMENT / HOSTING PERMANEN GRATIS (24/7)
 ============================================================
  Tunnel (file 02) MATI kalau PC mati. Untuk 24/7 sungguhan,
@@ -22,7 +22,15 @@
  2) Buat project > pilih region > buat database.
  3) Salin connection string (berbentuk postgres://...).
     GANTI password-nya (bukan yang default).
- 4) Jalankan di lokal untuk push schema ke Neon:
+ 4) Push schema + seed TANPA lokal (GitHub Actions, PC boleh mati):
+    a) Repo GitHub > Settings > Secrets and variables > Actions
+    b) New repository secret:
+         Name  : DATABASE_URL
+         Value : <connection string Neon>
+    c) Actions > workflow "DB Init" > Run workflow (run_seed = true)
+       (workflow: .github/workflows/db-init.yml; seed idempotent/upsert)
+
+    Alternatif lokal (opsional):
         cd /d D:\Study\Prototype\ILMS\backend
         set DATABASE_URL=postgres://USER:PASSWORD@HOST/neondb?sslmode=require
         npx prisma generate
