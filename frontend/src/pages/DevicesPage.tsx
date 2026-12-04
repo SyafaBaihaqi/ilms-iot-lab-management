@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { request, parseError } from '../services/api';
 import { Loading, EmptyState, StatusBadge, Modal, Field } from '../components/ui';
+import { useToast } from '../components/Toast';
 
 interface Device {
   id: string;
@@ -22,6 +23,9 @@ export default function DevicesPage() {
   const [error, setError] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Device | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [newApiKey, setNewApiKey] = useState('');
+  const { notify } = useToast();
   const [form, setForm] = useState({
     deviceName: '',
     deviceType: '',
@@ -66,6 +70,8 @@ export default function DevicesPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
+    setSaving(true);
     try {
       if (editing) {
         await request('PUT', `/devices/${editing.id}`, {
@@ -74,11 +80,23 @@ export default function DevicesPage() {
           location: form.location,
           status: form.status
         });
+        notify('Perangkat berhasil diperbarui.');
+      } else {
+        const res = await request<any>('POST', '/devices', {
+          esp32Id: form.esp32Id,
+          deviceName: form.deviceName,
+          deviceType: form.deviceType,
+          location: form.location
+        });
+        setNewApiKey(res.data?.apiKey || '');
+        notify(res.data?.apiKey ? 'Perangkat terdaftar. Simpan API key di bawah.' : 'Perangkat berhasil disimpan.');
       }
       setModalOpen(false);
-      fetchData();
+      await fetchData();
     } catch (err) {
-      alert(parseError(err));
+      notify(parseError(err), 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -86,9 +104,10 @@ export default function DevicesPage() {
     if (!confirm(`Hapus perangkat "${d.deviceName}"?`)) return;
     try {
       await request('DELETE', `/devices/${d.id}`);
-      fetchData();
+      notify('Perangkat dihapus.');
+      await fetchData();
     } catch (err) {
-      alert(parseError(err));
+      notify(parseError(err), 'error');
     }
   };
 
@@ -105,6 +124,14 @@ export default function DevicesPage() {
       </div>
 
       {error && <div className="rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm px-3 py-2">{error}</div>}
+
+      {newApiKey && (
+        <div className="rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-sm px-3 py-2">
+          <p className="font-semibold">API key device (tampil sekali — simpan sekarang):</p>
+          <code className="block mt-1 break-all font-mono text-xs select-all">{newApiKey}</code>
+          <button className="text-xs underline mt-1" onClick={() => setNewApiKey('')}>Tutup</button>
+        </div>
+      )}
 
       <div className="card overflow-x-auto">
         {loading ? (
@@ -179,13 +206,15 @@ export default function DevicesPage() {
           <Field label="Lokasi">
             <input className="input" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} />
           </Field>
-          <Field label="Status">
-            <select className="input" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-              <option>Online</option>
-              <option>Offline</option>
-              <option>Maintenance</option>
-            </select>
-          </Field>
+          {editing && (
+            <Field label="Status">
+              <select className="input" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+                <option>Online</option>
+                <option>Offline</option>
+                <option>Maintenance</option>
+              </select>
+            </Field>
+          )}
           {!editing && (
             <p className="text-xs text-slate-400">
               Device yang sudah terdaftar via API akan otomatis muncul di sini dengan API key unik.
@@ -195,8 +224,8 @@ export default function DevicesPage() {
             <button type="button" className="btn btn-secondary flex-1" onClick={() => setModalOpen(false)}>
               Batal
             </button>
-            <button type="submit" className="btn btn-primary flex-1">
-              Simpan
+            <button type="submit" className="btn btn-primary flex-1" disabled={saving}>
+              {saving ? 'Menyimpan...' : 'Simpan'}
             </button>
           </div>
         </form>

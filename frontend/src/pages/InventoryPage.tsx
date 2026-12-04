@@ -4,6 +4,7 @@ import api, { request, parseError } from '../services/api';
 import { Loading, EmptyState, StatusBadge, Pagination, Modal, Field } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { isStaffRole } from '../constants/roles';
+import { useToast } from '../components/Toast';
 
 interface Category {
   id: string;
@@ -50,6 +51,13 @@ const sortOptions = [
 export default function InventoryPage() {
   const { user } = useAuth();
   const isStaff = isStaffRole(user?.role);
+  const { notify } = useToast();
+  const [conditionFilter, setConditionFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [stockFilter, setStockFilter] = useState<'' | 'low' | 'out'>('');
+  const [saving, setSaving] = useState(false);
+  const [historyFor, setHistoryFor] = useState<Component | null>(null);
+  const [historyItems, setHistoryItems] = useState<any[]>([]);
   const [items, setItems] = useState<Component[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
@@ -98,10 +106,17 @@ export default function InventoryPage() {
     setLoading(true);
     setError('');
     try {
-      const res = await request<any>(
-        'GET',
-        `/components?search=${encodeURIComponent(search)}&sortBy=${sortBy}&page=${page}&limit=10`
-      );
+      const params = new URLSearchParams({
+        search,
+        sortBy,
+        page: String(page),
+        limit: '10'
+      });
+      if (conditionFilter) params.set('condition', conditionFilter);
+      if (statusFilter) params.set('status', statusFilter);
+      if (stockFilter === 'low') params.set('lowStock', 'true');
+      if (stockFilter === 'out') params.set('outOfStock', 'true');
+      const res = await request<any>('GET', `/components?${params.toString()}`);
       const itemsList = res.data?.items || (Array.isArray(res.data) ? res.data : []);
       const total = res.data?.meta?.totalPages || res.meta?.totalPages || 1;
       setItems(itemsList);
@@ -111,14 +126,14 @@ export default function InventoryPage() {
     } finally {
       setLoading(false);
     }
-  }, [search, sortBy, page]);
+  }, [search, sortBy, page, conditionFilter, statusFilter, stockFilter]);
 
   const fetchCategories = useCallback(async () => {
     try {
       const res = await request<any>('GET', '/categories');
       setCategories(Array.isArray(res.data) ? res.data : (res.data?.items || []));
-    } catch {
-      // ignore
+    } catch (err) {
+      notify(parseError(err), 'error');
     }
   }, []);
 
@@ -207,17 +222,33 @@ export default function InventoryPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
+    setSaving(true);
     setError('');
     try {
       if (editing) {
-        await request('PUT', `/components/${editing.id}`, form);
+        const { stockTotal, ...rest } = form;
+        await request('PUT', `/components/${editing.id}`, rest);
+        const delta = Number(stockTotal) - Number(editing.stockTotal);
+        if (delta !== 0) {
+          await request('POST', `/components/${editing.id}/adjust-stock`, {
+            quantity: delta,
+            transactionType: delta > 0 ? 'IN' : 'OUT',
+            notes: 'Penyesuaian stok via edit komponen'
+          });
+        }
+        notify('Komponen berhasil diperbarui.');
       } else {
         await request('POST', '/components', form);
+        notify('Komponen berhasil ditambahkan.');
       }
       setModalOpen(false);
-      fetchData();
+      await fetchData();
     } catch (err) {
       setError(parseError(err));
+      notify(parseError(err), 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -225,9 +256,21 @@ export default function InventoryPage() {
     if (!confirm(`Hapus / nonaktifkan komponen "${c.name}"?`)) return;
     try {
       await request('DELETE', `/components/${c.id}`);
-      fetchData();
+      notify('Komponen dinonaktifkan.');
+      await fetchData();
     } catch (err) {
-      alert(parseError(err));
+      notify(parseError(err), 'error');
+    }
+  };
+
+  const openHistory = async (c: Component) => {
+    setHistoryFor(c);
+    setHistoryItems([]);
+    try {
+      const res = await request<any>('GET', `/components/${c.id}/history?limit=20`);
+      setHistoryItems(res.data?.items || []);
+    } catch (err) {
+      notify(parseError(err), 'error');
     }
   };
 
@@ -286,6 +329,37 @@ export default function InventoryPage() {
           </select>
           <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-slate-400">▾</span>
         </div>
+        <select
+          className="input w-40"
+          value={conditionFilter}
+          onChange={(e) => { setConditionFilter(e.target.value); setPage(1); }}
+          aria-label="Filter kondisi"
+        >
+          <option value="">Semua kondisi</option>
+          <option value="Good">Baik</option>
+          <option value="Damaged">Rusak</option>
+          <option value="Under_Repair">Dalam perbaikan</option>
+        </select>
+        <select
+          className="input w-40"
+          value={statusFilter}
+          onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
+          aria-label="Filter status"
+        >
+          <option value="">Semua status</option>
+          <option value="Active">Aktif</option>
+          <option value="Inactive">Nonaktif</option>
+        </select>
+        <select
+          className="input w-40"
+          value={stockFilter}
+          onChange={(e) => { setStockFilter(e.target.value as any); setPage(1); }}
+          aria-label="Filter stok"
+        >
+          <option value="">Semua stok</option>
+          <option value="low">Stok menipis (≤3)</option>
+          <option value="out">Stok habis</option>
+        </select>
         <input
           className="input max-w-xs"
           placeholder="Cari nama / kode / lokasi..."
@@ -365,10 +439,16 @@ export default function InventoryPage() {
                   <td className="table-td font-mono text-xs">{c.inventoryCode}</td>
                   <td className="table-td">{c.category?.name || '-'}</td>
                   <td className="table-td">
-                    <span className={`font-semibold ${c.stockAvailable === 0 ? 'text-red-600' : 'text-emerald-600'}`}>
+                    <span className={`font-semibold ${c.stockAvailable === 0 ? 'text-red-600' : c.stockAvailable <= 3 ? 'text-amber-600' : 'text-emerald-600'}`}>
                       {c.stockAvailable}
                     </span>
                     <span className="text-slate-400"> / {c.stockTotal}</span>
+                    {c.stockAvailable === 0 && (
+                      <span className="ml-2 rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-medium text-red-600">Habis</span>
+                    )}
+                    {c.stockAvailable > 0 && c.stockAvailable <= 3 && (
+                      <span className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-600">Menipis</span>
+                    )}
                   </td>
                   <td className="table-td">
                     <StatusBadge value={c.condition} />
@@ -392,6 +472,9 @@ export default function InventoryPage() {
                       <div className="flex gap-2">
                         <button className="text-blue-600 hover:underline text-xs" onClick={() => openEdit(c)}>
                           Edit
+                        </button>
+                        <button className="text-slate-600 hover:underline text-xs" onClick={() => openHistory(c)}>
+                          Riwayat
                         </button>
                         <button className="text-red-600 hover:underline text-xs" onClick={() => handleDelete(c)}>
                           Hapus
@@ -458,9 +541,9 @@ export default function InventoryPage() {
           <div className="grid grid-cols-2 gap-3">
             <Field label="Kondisi">
               <select className="input" value={form.condition} onChange={(e) => setForm({ ...form, condition: e.target.value })}>
-                <option>Good</option>
-                <option>Damaged</option>
-                <option>Under Repair</option>
+                <option value="Good">Baik</option>
+                <option value="Damaged">Rusak</option>
+                <option value="Under_Repair">Dalam perbaikan</option>
               </select>
             </Field>
             <Field label="Estimasi Harga (Rp)">
@@ -477,11 +560,33 @@ export default function InventoryPage() {
             <button type="button" className="btn btn-secondary flex-1" onClick={() => setModalOpen(false)}>
               Batal
             </button>
-            <button type="submit" className="btn btn-primary flex-1">
-              Simpan
+            <button type="submit" className="btn btn-primary flex-1" disabled={saving}>
+              {saving ? 'Menyimpan...' : 'Simpan'}
             </button>
           </div>
         </form>
+      </Modal>
+
+      <Modal open={!!historyFor} onClose={() => setHistoryFor(null)} title={`Riwayat Stok — ${historyFor?.name || ''}`}>
+        {historyItems.length === 0 ? (
+          <p className="text-sm text-slate-400">Belum ada riwayat perubahan stok.</p>
+        ) : (
+          <div className="space-y-2 max-h-80 overflow-y-auto">
+            {historyItems.map((h) => (
+              <div key={h.id} className="rounded-lg border border-slate-200 px-3 py-2 text-sm">
+                <div className="flex justify-between">
+                  <span className="font-medium text-slate-700">{h.transactionType}</span>
+                  <span className="text-slate-500">{h.quantity > 0 ? `+${h.quantity}` : h.quantity}</span>
+                </div>
+                <p className="text-xs text-slate-400">
+                  {h.stockBefore} → {h.stockAfter} · {new Date(h.createdAt).toLocaleString('id-ID')}
+                  {h.user?.fullName ? ` · ${h.user.fullName}` : ''}
+                </p>
+                {h.notes && <p className="text-xs text-slate-500">{h.notes}</p>}
+              </div>
+            ))}
+          </div>
+        )}
       </Modal>
     </div>
   );

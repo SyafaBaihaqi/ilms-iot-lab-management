@@ -2,6 +2,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useState } from 'react';
 import { RoleName, ROLE_ADMIN, ROLE_DOSEN, ROLE_MAHASISWA, ROLE_USER, roleLabel } from '../constants/roles';
+import NotificationBell from '../components/NotificationBell';
 
 const STAFF: RoleName[] = [ROLE_ADMIN, ROLE_DOSEN];
 const ALL: RoleName[] = [ROLE_ADMIN, ROLE_DOSEN, ROLE_MAHASISWA, ROLE_USER];
@@ -137,6 +138,7 @@ export default function AppLayout() {
             </div>
 
             <div className="flex items-center gap-3">
+              <NotificationBell />
               <NavLink
                 to="/profile"
                 className="flex items-center gap-2 rounded-lg px-2 py-1 hover:bg-slate-800"

@@ -33,16 +33,23 @@ api.interceptors.response.use(
     const originalRequest: any = error.config;
     const refreshToken = localStorage.getItem('ilms_refresh_token');
 
-    if (error.response?.status === 401 && !originalRequest._retry && refreshToken) {
-      originalRequest._retry = true;
-      try {
-        const { data } = await axios.post(`${API_BASE}/auth/refresh`, { refreshToken });
-        localStorage.setItem('ilms_access_token', data.data.accessToken);
-        originalRequest.headers.Authorization = `Bearer ${data.data.accessToken}`;
-        return api(originalRequest);
-      } catch (refreshError) {
+    if (error.response?.status === 401 && !originalRequest._retry) {
+      if (refreshToken) {
+        originalRequest._retry = true;
+        try {
+          const { data } = await axios.post(`${API_BASE}/auth/refresh`, { refreshToken });
+          localStorage.setItem('ilms_access_token', data.data.accessToken);
+          originalRequest.headers.Authorization = `Bearer ${data.data.accessToken}`;
+          return api(originalRequest);
+        } catch (refreshError) {
+          localStorage.removeItem('ilms_access_token');
+          localStorage.removeItem('ilms_refresh_token');
+          localStorage.removeItem('ilms_user');
+          window.dispatchEvent(new Event('ilms:logout'));
+        }
+      } else if (localStorage.getItem('ilms_access_token')) {
+        // Sesi kedaluwarsa tanpa refresh token: bersihkan agar diarahkan ke login.
         localStorage.removeItem('ilms_access_token');
-        localStorage.removeItem('ilms_refresh_token');
         localStorage.removeItem('ilms_user');
         window.dispatchEvent(new Event('ilms:logout'));
       }

@@ -3,6 +3,7 @@ import { request, parseError } from '../services/api';
 import { Loading, EmptyState, StatusBadge, Pagination, Modal, Field, StatCard } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { isStaffRole } from '../constants/roles';
+import { useToast } from '../components/Toast';
 
 type SupportMode = 'staff' | 'user';
 
@@ -58,7 +59,7 @@ interface Ticket {
 interface TicketStats {
   total: number;
   Open: number;
-  'In Progress': number;
+  In_Progress: number;
   Resolved: number;
   Closed: number;
 }
@@ -81,7 +82,7 @@ export default function SupportPage() {
   const [stats, setStats] = useState<TicketStats>({
     total: 0,
     Open: 0,
-    'In Progress': 0,
+    In_Progress: 0,
     Resolved: 0,
     Closed: 0
   });
@@ -98,6 +99,9 @@ export default function SupportPage() {
   const [message, setMessage] = useState('');
   const [newPriority, setNewPriority] = useState('Medium');
 
+  const { notify } = useToast();
+  const [createSaving, setCreateSaving] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [detail, setDetail] = useState<Ticket | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [reply, setReply] = useState('');
@@ -150,15 +154,20 @@ export default function SupportPage() {
 
   const submitCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (createSaving) return;
+    setCreateSaving(true);
     setError('');
     try {
       await request('POST', '/tickets', { subject, message, priority: newPriority });
+      notify('Tiket berhasil dibuat.');
       setCreateOpen(false);
       setPage(1);
-      fetchList();
-      fetchStats();
+      await Promise.all([fetchList(), fetchStats()]);
     } catch (err) {
       setError(parseError(err));
+      notify(parseError(err), 'error');
+    } finally {
+      setCreateSaving(false);
     }
   };
 
@@ -187,53 +196,71 @@ export default function SupportPage() {
   const sendReply = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!detail) return;
+    if (busy) return;
+    setBusy(true);
     setReplyError('');
     try {
       await request('POST', `/tickets/${detail.id}/replies`, { message: reply });
       setReply('');
+      notify('Balasan terkirim.');
       await refreshDetail(detail.id);
-      fetchList();
-      fetchStats();
+      await Promise.all([fetchList(), fetchStats()]);
     } catch (err) {
       setReplyError(parseError(err));
+      notify(parseError(err), 'error');
+    } finally {
+      setBusy(false);
     }
   };
 
   const saveAdminUpdate = async () => {
-    if (!detail) return;
+    if (!detail || busy) return;
+    setBusy(true);
     setReplyError('');
     try {
       await request('PUT', `/tickets/${detail.id}`, { status: adminStatus, priority: adminPriority });
+      notify('Tiket berhasil diperbarui.');
       await refreshDetail(detail.id);
-      fetchList();
-      fetchStats();
+      await Promise.all([fetchList(), fetchStats()]);
     } catch (err) {
       setReplyError(parseError(err));
+      notify(parseError(err), 'error');
+    } finally {
+      setBusy(false);
     }
   };
 
   const closeTicket = async () => {
-    if (!detail) return;
+    if (!detail || busy) return;
     if (!confirm('Tutup tiket ini?')) return;
+    setBusy(true);
     try {
       await request('PUT', `/tickets/${detail.id}/close`);
+      notify('Tiket ditutup.');
       await refreshDetail(detail.id);
-      fetchList();
-      fetchStats();
+      await Promise.all([fetchList(), fetchStats()]);
     } catch (err) {
       setReplyError(parseError(err));
+      notify(parseError(err), 'error');
+    } finally {
+      setBusy(false);
     }
   };
 
   const deleteTicket = async (id: string) => {
+    if (busy) return;
     if (!confirm('Hapus tiket ini? Tindakan ini tidak dapat dibatalkan.')) return;
+    setBusy(true);
     try {
       await request('DELETE', `/tickets/${id}`);
+      notify('Tiket dihapus.');
       setDetail(null);
-      fetchList();
-      fetchStats();
+      await Promise.all([fetchList(), fetchStats()]);
     } catch (err) {
       setReplyError(parseError(err));
+      notify(parseError(err), 'error');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -262,7 +289,7 @@ export default function SupportPage() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <StatCard label="Total Tiket" value={stats.total} icon="🎫" />
         <StatCard label="Baru" value={stats.Open} icon="🆕" color="bg-blue-50 text-blue-600" />
-        <StatCard label="Diproses" value={stats['In Progress']} icon="⏳" color="bg-amber-50 text-amber-600" />
+        <StatCard label="Diproses" value={stats.In_Progress} icon="⏳" color="bg-amber-50 text-amber-600" />
         <StatCard label="Selesai" value={stats.Resolved} icon="✅" color="bg-emerald-50 text-emerald-600" />
       </div>
 
@@ -412,8 +439,8 @@ export default function SupportPage() {
             <button type="button" className="btn btn-secondary flex-1" onClick={() => setCreateOpen(false)}>
               Batal
             </button>
-            <button type="submit" className="btn btn-primary flex-1">
-              Kirim Tiket
+            <button type="submit" className="btn btn-primary flex-1" disabled={createSaving}>
+              {createSaving ? 'Mengirim...' : 'Kirim Tiket'}
             </button>
           </div>
         </form>
@@ -467,8 +494,8 @@ export default function SupportPage() {
                     ))}
                   </select>
                 </Field>
-                <button type="button" className="btn btn-primary mb-3" onClick={saveAdminUpdate}>
-                  Simpan
+                <button type="button" className="btn btn-primary mb-3" onClick={saveAdminUpdate} disabled={busy}>
+                  {busy ? 'Menyimpan...' : 'Simpan'}
                 </button>
               </div>
             )}
@@ -510,8 +537,8 @@ export default function SupportPage() {
                   required
                 />
                 <div className="flex flex-wrap gap-2">
-                  <button type="submit" className="btn btn-primary flex-1">
-                    Kirim Balasan
+                  <button type="submit" className="btn btn-primary flex-1" disabled={busy}>
+                    {busy ? 'Mengirim...' : 'Kirim Balasan'}
                   </button>
                   {!isStaff && detail.status !== 'Closed' && (
                     <button type="button" className="btn btn-secondary" onClick={closeTicket}>

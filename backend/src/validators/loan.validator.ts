@@ -21,3 +21,7 @@ export const returnLoanItemSchema = z.object({
 export const returnLoanSchema = z.object({
   items: z.array(returnLoanItemSchema).min(1, 'At least one item must be returned')
 });
+
+export const rejectLoanSchema = z.object({
+  reason: z.string().trim().max(500, 'Reason too long').optional()
+});

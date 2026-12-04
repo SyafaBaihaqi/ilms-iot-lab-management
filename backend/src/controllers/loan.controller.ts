@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { LoanService } from '../services/loan.service';
 import { ReportService } from '../services/report.service';
 import { buildLoanLetterPdf } from '../services/pdf.service';
-import { createLoanSchema, returnLoanSchema } from '../validators/loan.validator';
+import { createLoanSchema, returnLoanSchema, rejectLoanSchema } from '../validators/loan.validator';
 import { sendSuccess, sendError } from '../utils/response';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 import { auditRequest } from '../utils/audit';
@@ -61,8 +61,9 @@ const isStaff = isStaffRole(req.user!.role);
 
   static async reject(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const result = await LoanService.reject(req.params.id, req.user!.userId, req.body?.reason);
-      await auditRequest(req, 'loan.reject', 'Loan', req.params.id, { reason: req.body?.reason ?? null });
+      const { reason } = rejectLoanSchema.parse(req.body || {});
+      const result = await LoanService.reject(req.params.id, req.user!.userId, reason);
+      await auditRequest(req, 'loan.reject', 'Loan', req.params.id, { reason: reason ?? null });
       return sendSuccess(res, result, 'Loan rejected successfully');
     } catch (err) {
       next(err);

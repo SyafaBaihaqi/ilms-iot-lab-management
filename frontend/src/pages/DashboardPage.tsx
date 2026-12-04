@@ -3,7 +3,14 @@ import { request, parseError } from '../services/api';
 import { StatCard, Loading, EmptyState, StatusBadge } from '../components/ui';
 
 interface Summary {
-  inventory: { totalComponents: number; stockTotal: number; stockAvailable: number; stockBorrowed: number };
+  inventory: {
+    totalComponents: number;
+    stockTotal: number;
+    stockAvailable: number;
+    stockBorrowed: number;
+    lowStock: number;
+    outOfStock: number;
+  };
   loans: { total: number; pending: number; borrowed: number; overdue: number };
   users: { total: number };
   devices: { total: number; online: number; offline: number };
@@ -42,6 +49,8 @@ export default function DashboardPage() {
         <StatCard label="Stok Total" value={data.inventory.stockTotal} icon="🗃️" color="bg-emerald-50 text-emerald-600" />
         <StatCard label="Stok Tersedia" value={data.inventory.stockAvailable} icon="✅" color="bg-emerald-50 text-emerald-600" />
         <StatCard label="Sedang Dipinjam" value={data.inventory.stockBorrowed} icon="📤" color="bg-indigo-50 text-indigo-600" />
+        <StatCard label="Stok Menipis" value={data.inventory.lowStock} icon="⚠️" color="bg-amber-50 text-amber-600" />
+        <StatCard label="Stok Habis" value={data.inventory.outOfStock} icon="🚫" color="bg-red-50 text-red-600" />
         <StatCard label="Pengajuan Pending" value={data.loans.pending} icon="⏳" color="bg-amber-50 text-amber-600" />
         <StatCard label="Transaksi Pinjam" value={data.loans.total} icon="🔁" color="bg-blue-50 text-blue-600" />
         <StatCard label="Terlambat" value={data.loans.overdue} icon="⏰" color="bg-red-50 text-red-600" />

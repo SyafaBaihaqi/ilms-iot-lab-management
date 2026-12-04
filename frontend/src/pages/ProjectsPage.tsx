@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { request, parseError } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { Loading, EmptyState, Modal, Field } from '../components/ui';
+import { useToast } from '../components/Toast';
 
 const HIGHLIGHTS = ['Featured', 'Star', 'Trending'] as const;
 type Highlight = (typeof HIGHLIGHTS)[number];
@@ -106,6 +107,15 @@ function ProjectCard({
         </div>
       )}
 
+      {project.imageUrl && (
+        <img
+          src={project.imageUrl}
+          alt={project.title}
+          loading="lazy"
+          className="mt-3 h-40 w-full rounded-lg object-cover border border-slate-200"
+        />
+      )}
+
       <h3 className="mt-3 font-semibold text-slate-800">{project.title}</h3>
       <p className="mt-2 text-sm text-slate-600 leading-relaxed">{project.description}</p>
 
@@ -161,6 +171,7 @@ function ProjectCard({
 export default function ProjectsPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'Admin';
+  const { notify } = useToast();
 
   const [projects, setProjects] = useState<Project[]>([]);
   const [stats, setStats] = useState<{ total: number; featured: number; student: number } | null>(null);
@@ -202,7 +213,10 @@ export default function ProjectsPage() {
     if (!isAdmin) return;
     request<any>('GET', '/users?limit=100')
       .then((res) => setUsers(res.data?.items || []))
-      .catch(() => setUsers([]));
+      .catch((err) => {
+        setUsers([]);
+        notify(parseError(err), 'error');
+      });
   }, [isAdmin]);
 
   const categories = ['Semua', ...Array.from(new Set(projects.map((p) => p.category)))];
@@ -305,13 +319,16 @@ export default function ProjectsPage() {
     try {
       if (editing) {
         await request('PUT', `/projects/${editing.id}`, payload);
+        notify('Proyek berhasil diperbarui.');
       } else {
         await request('POST', '/projects', payload);
+        notify('Proyek berhasil ditambahkan.');
       }
       setModalOpen(false);
       await fetchData();
     } catch (err) {
       setFormError(parseError(err));
+      notify(parseError(err), 'error');
     } finally {
       setSaving(false);
     }
@@ -321,9 +338,10 @@ export default function ProjectsPage() {
     if (!confirm(`Hapus proyek "${p.title}"?`)) return;
     try {
       await request('DELETE', `/projects/${p.id}`);
+      notify('Proyek dihapus.');
       await fetchData();
     } catch (err) {
-      alert(parseError(err));
+      notify(parseError(err), 'error');
     }
   };
 

@@ -6,6 +6,8 @@ export class DashboardService {
     const [
       totalComponents,
       stockAggregate,
+      lowStockCount,
+      outOfStockCount,
       loansCount,
       pendingLoansCount,
       borrowedLoansCount,
@@ -23,6 +25,12 @@ export class DashboardService {
           stockTotal: true,
           stockAvailable: true
         }
+      }),
+      prisma.component.count({
+        where: { deletedAt: null, stockAvailable: { gt: 0, lte: 3 } }
+      }),
+      prisma.component.count({
+        where: { deletedAt: null, stockAvailable: 0 }
       }),
       prisma.loan.count(),
       prisma.loan.count({ where: { status: LoanStatus.Pending } }),
@@ -59,7 +67,9 @@ export class DashboardService {
         totalComponents,
         stockTotal,
         stockAvailable,
-        stockBorrowed
+        stockBorrowed,
+        lowStock: lowStockCount,
+        outOfStock: outOfStockCount
       },
       loans: {
         total: loansCount,

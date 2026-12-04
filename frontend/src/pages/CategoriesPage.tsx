@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { request, parseError } from '../services/api';
 import { Loading, EmptyState, Modal, Field } from '../components/ui';
+import { useToast } from '../components/Toast';
 
 interface Category {
   id: string;
@@ -17,6 +18,8 @@ export default function CategoriesPage() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const { notify } = useToast();
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -52,16 +55,23 @@ export default function CategoriesPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
+    setSaving(true);
     try {
       if (editing) {
         await request('PUT', `/categories/${editing.id}`, { name, description });
+        notify('Kategori berhasil diperbarui.');
       } else {
         await request('POST', '/categories', { name, description });
+        notify('Kategori berhasil ditambahkan.');
       }
       setModalOpen(false);
-      fetchData();
+      await fetchData();
     } catch (err) {
       setError(parseError(err));
+      notify(parseError(err), 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -69,9 +79,10 @@ export default function CategoriesPage() {
     if (!confirm(`Hapus kategori "${c.name}"?`)) return;
     try {
       await request('DELETE', `/categories/${c.id}`);
-      fetchData();
+      notify('Kategori dihapus.');
+      await fetchData();
     } catch (err) {
-      alert(parseError(err));
+      notify(parseError(err), 'error');
     }
   };
 
@@ -130,8 +141,8 @@ export default function CategoriesPage() {
             <button type="button" className="btn btn-secondary flex-1" onClick={() => setModalOpen(false)}>
               Batal
             </button>
-            <button type="submit" className="btn btn-primary flex-1">
-              Simpan
+            <button type="submit" className="btn btn-primary flex-1" disabled={saving}>
+              {saving ? 'Menyimpan...' : 'Simpan'}
             </button>
           </div>
         </form>

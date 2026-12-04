@@ -105,6 +105,18 @@ export class UserService {
       data.nim = nim;
     }
 
+    // Email / username harus unik; dicek dulu agar pesan errornya jelas (bukan 500).
+    if (data.email !== undefined || data.username !== undefined) {
+      const or: any[] = [];
+      if (data.email !== undefined) or.push({ email: data.email });
+      if (data.username !== undefined) or.push({ username: data.username });
+      const duplicate = await prisma.user.findFirst({ where: { OR: or, NOT: { id } } });
+      if (duplicate) {
+        const field = data.email !== undefined && duplicate.email === data.email ? 'Email' : 'Username';
+        throw { statusCode: 409, message: `${field} already exists`, code: 'USER_EXISTS' };
+      }
+    }
+
     if (data.roleName) {
       const role = await prisma.role.findUnique({ where: { name: data.roleName } });
       if (!role) {

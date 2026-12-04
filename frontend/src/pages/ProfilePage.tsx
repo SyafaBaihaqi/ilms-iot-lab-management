@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
 import { request, parseError } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../components/Toast';
 
 export default function ProfilePage() {
   const { user, refreshProfile } = useAuth();
+  const { notify } = useToast();
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     refreshProfile();
@@ -15,6 +18,8 @@ export default function ProfilePage() {
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
+    setSaving(true);
     setError('');
     setMessage('');
     try {
@@ -23,10 +28,15 @@ export default function ProfilePage() {
         newPassword
       });
       setMessage('Password berhasil diubah.');
+      notify('Password berhasil diubah.');
       setOldPassword('');
       setNewPassword('');
+      await refreshProfile();
     } catch (err) {
       setError(parseError(err));
+      notify(parseError(err), 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -86,8 +96,8 @@ export default function ProfilePage() {
               minLength={6}
             />
           </div>
-          <button className="btn btn-primary" type="submit">
-            Ubah Password
+          <button className="btn btn-primary" type="submit" disabled={saving}>
+            {saving ? 'Menyimpan...' : 'Ubah Password'}
           </button>
         </form>
       </div>

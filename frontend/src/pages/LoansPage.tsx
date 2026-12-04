@@ -3,6 +3,7 @@ import { request, parseError } from '../services/api';
 import { Loading, EmptyState, StatusBadge, Pagination, Modal, Field } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { isStaffRole } from '../constants/roles';
+import { useToast } from '../components/Toast';
 
 interface LoanDetailItem {
   id: string;
@@ -27,6 +28,8 @@ interface Loan {
 export default function LoansPage() {
   const { user } = useAuth();
   const isStaff = isStaffRole(user?.role);
+  const { notify } = useToast();
+  const [busy, setBusy] = useState<string | null>(null);
   const [items, setItems] = useState<Loan[]>([]);
   const [components, setComponents] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -76,7 +79,7 @@ export default function LoansPage() {
         const comps = res.data?.items || (Array.isArray(res.data) ? res.data : []);
         setComponents(comps);
       })
-      .catch(() => {});
+      .catch((err) => notify(parseError(err), 'error'));
   }, []);
 
   const openCreate = () => {
@@ -89,6 +92,8 @@ export default function LoansPage() {
 
   const submitCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
+    setBusy('create');
     setError('');
     try {
       await request('POST', '/loans', {
@@ -97,9 +102,13 @@ export default function LoansPage() {
         items: formItems.filter((i) => i.componentId && i.quantity > 0)
       });
       setCreateOpen(false);
-      fetchData();
+      notify('Pengajuan peminjaman berhasil dikirim.');
+      await fetchData();
     } catch (err) {
       setError(parseError(err));
+      notify(parseError(err), 'error');
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -114,7 +123,8 @@ export default function LoansPage() {
 
   const submitReturn = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!returnLoan) return;
+    if (!returnLoan || busy) return;
+    setBusy(returnLoan.id);
     try {
       await request('PUT', `/loans/${returnLoan.id}/return`, {
         items: Object.entries(returnItems).map(([loanDetailId, v]) => ({
@@ -124,20 +134,65 @@ export default function LoansPage() {
         }))
       });
       setReturnLoan(null);
-      fetchData();
+      notify('Pengembalian berhasil diproses.');
+      await fetchData();
     } catch (err) {
-      alert(parseError(err));
+      notify(parseError(err), 'error');
+    } finally {
+      setBusy(null);
     }
   };
 
   const actionFor = async (loan: Loan, action: 'approve' | 'reject') => {
-    if (action === 'reject' && !confirm('Tolak pengajuan ini?')) return;
+    const reason = action === 'reject' ? (window.prompt('Alasan penolakan:', 'Ditolak oleh admin') ?? null) : null;
+    if (action === 'reject' && reason === null) return;
     if (action === 'approve' && !confirm('Setujui dan kurangi stok untuk peminjaman ini?')) return;
+    if (busy) return;
+    setBusy(loan.id);
     try {
-      await request('PUT', `/loans/${loan.id}/${action}`, { reason: 'Ditolak oleh admin' });
-      fetchData();
+      await request('PUT', `/loans/${loan.id}/${action}`, reason ? { reason } : {});
+      notify(action === 'approve' ? 'Peminjaman disetujui.' : 'Peminjaman ditolak.');
+      await fetchData();
     } catch (err) {
-      alert(parseError(err));
+      notify(parseError(err), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const cancelLoan = async (loan: Loan) => {
+    if (!confirm('Batalkan pengajuan peminjaman ini?')) return;
+    if (busy) return;
+    setBusy(loan.id);
+    try {
+      await request('PUT', `/loans/${loan.id}/cancel`);
+      notify('Pengajuan peminjaman dibatalkan.');
+      await fetchData();
+    } catch (err) {
+      notify(parseError(err), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const downloadLetter = async (loan: Loan) => {
+    if (busy) return;
+    setBusy(loan.id);
+    try {
+      const blob = await request<any>('GET', `/loans/${loan.id}/letter?format=pdf`, undefined, { responseType: 'blob' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `surat-peminjaman-${loan.id.slice(0, 8)}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      notify('Surat peminjaman berhasil diunduh.');
+    } catch (err) {
+      notify(parseError(err), 'error');
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -210,25 +265,33 @@ export default function LoansPage() {
                 ))}
               </div>
 
-              {isStaff && (
-                <div className="flex gap-2 mt-3">
-                  {loan.status === 'Pending' && (
-                    <>
-                      <button className="btn btn-success !py-1 text-xs" onClick={() => actionFor(loan, 'approve')}>
-                        Setujui
-                      </button>
-                      <button className="btn btn-danger !py-1 text-xs" onClick={() => actionFor(loan, 'reject')}>
-                        Tolak
-                      </button>
-                    </>
-                  )}
-                  {(loan.status === 'Borrowed' || loan.status === 'Overdue') && (
-                    <button className="btn btn-primary !py-1 text-xs" onClick={() => openReturn(loan)}>
-                      Proses Pengembalian
+              <div className="flex flex-wrap gap-2 mt-3">
+                {isStaff && loan.status === 'Pending' && (
+                  <>
+                    <button className="btn btn-success !py-1 text-xs" disabled={busy === loan.id} onClick={() => actionFor(loan, 'approve')}>
+                      Setujui
                     </button>
-                  )}
-                </div>
-              )}
+                    <button className="btn btn-danger !py-1 text-xs" disabled={busy === loan.id} onClick={() => actionFor(loan, 'reject')}>
+                      Tolak
+                    </button>
+                  </>
+                )}
+                {isStaff && (loan.status === 'Borrowed' || loan.status === 'Overdue') && (
+                  <button className="btn btn-primary !py-1 text-xs" disabled={busy === loan.id} onClick={() => openReturn(loan)}>
+                    Proses Pengembalian
+                  </button>
+                )}
+                {isStaff && (loan.status === 'Borrowed' || loan.status === 'Returned' || loan.status === 'Overdue') && (
+                  <button className="btn btn-secondary !py-1 text-xs" disabled={busy === loan.id} onClick={() => downloadLetter(loan)}>
+                    Cetak Surat PDF
+                  </button>
+                )}
+                {!isStaff && loan.status === 'Pending' && loan.user?.id === user?.id && (
+                  <button className="btn btn-danger !py-1 text-xs" disabled={busy === loan.id} onClick={() => cancelLoan(loan)}>
+                    Batalkan
+                  </button>
+                )}
+              </div>
             </div>
           ))
         )}
@@ -302,8 +365,8 @@ export default function LoansPage() {
             <button type="button" className="btn btn-secondary flex-1" onClick={() => setCreateOpen(false)}>
               Batal
             </button>
-            <button type="submit" className="btn btn-primary flex-1">
-              Ajukan
+            <button type="submit" className="btn btn-primary flex-1" disabled={busy === 'create'}>
+              {busy === 'create' ? 'Mengirim...' : 'Ajukan'}
             </button>
           </div>
         </form>
@@ -349,8 +412,8 @@ export default function LoansPage() {
             <button type="button" className="btn btn-secondary flex-1" onClick={() => setReturnLoan(null)}>
               Batal
             </button>
-            <button type="submit" className="btn btn-primary flex-1">
-              Selesaikan
+            <button type="submit" className="btn btn-primary flex-1" disabled={busy === returnLoan?.id}>
+              {busy === returnLoan?.id ? 'Memproses...' : 'Selesaikan'}
             </button>
           </div>
         </form>

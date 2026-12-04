@@ -19,6 +19,14 @@ export class DeviceController {
   static async create(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const validated = registerDeviceSchema.parse(req.body);
+      const existing = await DeviceService.getByEsp32Id(validated.esp32Id);
+      if (existing) {
+        throw {
+          statusCode: 409,
+          message: `Device dengan ESP32 ID "${validated.esp32Id}" sudah terdaftar`,
+          code: 'DEVICE_EXISTS'
+        };
+      }
       const result = await DeviceService.registerDevice(validated);
       await auditRequest(req, 'device.create', 'Device', validated.esp32Id, {
         esp32Id: validated.esp32Id,

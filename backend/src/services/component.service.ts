@@ -6,6 +6,8 @@ export interface ComponentFilter {
   categoryId?: string;
   condition?: ComponentCondition;
   status?: ComponentStatus;
+  lowStock?: boolean;
+  outOfStock?: boolean;
   page?: number;
   limit?: number;
   sortBy?: string;
@@ -40,6 +42,12 @@ export class ComponentService {
 
     if (filter.status) {
       where.status = filter.status;
+    }
+
+    if (filter.outOfStock) {
+      where.stockAvailable = 0;
+    } else if (filter.lowStock) {
+      where.stockAvailable = { lte: 3 };
     }
 
     const sortMap: Record<string, any> = {

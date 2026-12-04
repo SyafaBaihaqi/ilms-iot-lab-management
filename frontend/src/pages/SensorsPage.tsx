@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { request, parseError } from '../services/api';
 import { Loading, EmptyState, StatusBadge } from '../components/ui';
+import { useToast } from '../components/Toast';
 
 interface Reading {
   id: string;
@@ -23,6 +24,7 @@ export default function SensorsPage() {
   const [selectedDevice, setSelectedDevice] = useState('');
   const [readings, setReadings] = useState<Reading[]>([]);
   const [loading, setLoading] = useState(true);
+  const { notify } = useToast();
 
   const fetchDevices = useCallback(async () => {
     try {
@@ -31,8 +33,8 @@ export default function SensorsPage() {
       if (res.data.length > 0) {
         setSelectedDevice(res.data[0].id);
       }
-    } catch {
-      // ignore
+    } catch (err) {
+      notify(parseError(err), 'error');
     }
   }, []);
 
@@ -43,7 +45,7 @@ export default function SensorsPage() {
       const res = await request<any>('GET', `/sensors/devices/${selectedDevice}/readings/history?limit=100`);
       setReadings(res.data);
     } catch (err) {
-      alert(parseError(err));
+      notify(parseError(err), 'error');
     } finally {
       setLoading(false);
     }

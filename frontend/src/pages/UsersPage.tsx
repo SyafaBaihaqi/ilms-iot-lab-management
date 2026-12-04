@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { request, parseError } from '../services/api';
 import { Loading, EmptyState, Pagination, Modal, Field, StatusBadge } from '../components/ui';
 import { ROLE_OPTIONS, ROLE_MAHASISWA, roleLabel } from '../constants/roles';
+import { useToast } from '../components/Toast';
 
 interface User {
   id: string;
@@ -35,6 +36,8 @@ export default function UsersPage() {
 roleName: ROLE_MAHASISWA
   });
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const { notify } = useToast();
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -85,6 +88,8 @@ roleName: ROLE_MAHASISWA
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
+    setSaving(true);
     setError('');
     try {
       if (editing) {
@@ -96,13 +101,18 @@ roleName: ROLE_MAHASISWA
           roleName: form.roleName,
           password: form.password || undefined
         });
+        notify('Pengguna berhasil diperbarui.');
       } else {
         await request('POST', '/users', { ...form, nim: form.nim || undefined });
+        notify('Pengguna berhasil ditambahkan.');
       }
       setModalOpen(false);
-      fetchData();
+      await fetchData();
     } catch (err) {
       setError(parseError(err));
+      notify(parseError(err), 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -110,9 +120,10 @@ roleName: ROLE_MAHASISWA
     if (!confirm(`Nonaktifkan user "${u.fullName}"?`)) return;
     try {
       await request('DELETE', `/users/${u.id}`);
-      fetchData();
+      notify('Pengguna dinonaktifkan.');
+      await fetchData();
     } catch (err) {
-      alert(parseError(err));
+      notify(parseError(err), 'error');
     }
   };
 
@@ -291,8 +302,8 @@ roleName: ROLE_MAHASISWA
             <button type="button" className="btn btn-secondary flex-1" onClick={() => setModalOpen(false)}>
               Batal
             </button>
-            <button type="submit" className="btn btn-primary flex-1">
-              Simpan
+            <button type="submit" className="btn btn-primary flex-1" disabled={saving}>
+              {saving ? 'Menyimpan...' : 'Simpan'}
             </button>
           </div>
         </form>

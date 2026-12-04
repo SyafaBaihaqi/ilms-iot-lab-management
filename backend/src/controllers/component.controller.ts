@@ -9,11 +9,15 @@ import { auditRequest } from '../utils/audit';
 export class ComponentController {
   static async getAll(req: Request, res: Response, next: NextFunction) {
     try {
+      const conditionRaw = String(req.query.condition || '');
+      const statusRaw = String(req.query.status || '');
       const result = await ComponentService.getAll({
         search: req.query.search as string,
         categoryId: req.query.categoryId as string,
-        condition: req.query.condition as any,
-        status: req.query.status as any,
+        condition: ['Good', 'Damaged', 'Under_Repair'].includes(conditionRaw) ? (conditionRaw as any) : undefined,
+        status: ['Active', 'Inactive'].includes(statusRaw) ? (statusRaw as any) : undefined,
+        lowStock: req.query.lowStock === 'true',
+        outOfStock: req.query.outOfStock === 'true',
         page: Number(req.query.page),
         limit: Number(req.query.limit),
         sortBy: req.query.sortBy as string

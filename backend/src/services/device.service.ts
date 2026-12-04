@@ -68,6 +68,10 @@ export class DeviceService {
     };
   }
 
+  static async getByEsp32Id(esp32Id: string) {
+    return prisma.device.findUnique({ where: { esp32Id } });
+  }
+
   static async getAll() {
     return prisma.device.findMany({
       orderBy: { registeredAt: 'desc' },
